@@ -1,25 +1,221 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=no">
   <title>碎界 Shatter Realm</title>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #141217; }
-    #unity-canvas { width: 100%; height: 100%; display: block; background: #141217; outline: none; }
+    #unity-canvas { width: 100%; height: 100%; display: block; background: #141217; outline: none; touch-action: none; }
     #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                color: #e8e2da; font: 600 22px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; gap: 18px; }
     #bar { width: 320px; height: 14px; background: #2b272f; border-radius: 7px; overflow: hidden; }
     #fill { width: 0; height: 100%; background: #50aaff; transition: width .2s; }
+    /* Portrait: a small hint at the top that fades out; the game itself fits portrait screens. */
+    #rotate { display:none;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:none;
+              background:#182238d0;color:white;border-radius:10px;padding:.4em .9em;font:600 15px system-ui;align-items:center;gap:.5em;
+              animation:hintfade 6s forwards; }
+    @keyframes hintfade { 0%,70% { opacity:1; } 100% { opacity:0; } }
+    #pause { position:fixed;inset:0;z-index:2;background:#182238e8;display:grid;place-content:center; }
+    #pause[hidden], #reload[hidden] { display:none; }
+    #resume, #reload { padding:.7em 1.6em;border-radius:8px;font:600 18px system-ui; }
+    #mute { position:fixed;bottom:6px;right:6px;z-index:2;min-width:36px;min-height:28px; }
+    @media (orientation:portrait) { #rotate { display:flex; } }
   </style>
 </head>
 <body>
   <canvas id="unity-canvas" tabindex="-1"></canvas>
-  <div id="loading"><div>碎界 · 加载中</div><div id="bar"><div id="fill"></div></div></div>
-  <script src="Build/WebGL.loader.js"></script>
+  <button id="mute" type="button" aria-pressed="false">♪</button>
+  <div id="pause" hidden><button id="resume" type="button"></button></div>
+  <div id="rotate"><span aria-hidden="true" style="font-size:1.3rem">↻</span><span id="rotateText"></span></div>
+  <div id="loading"><div>Loading…</div><div id="bar"><div id="fill"></div></div><button id="reload" type="button" hidden></button></div>
+
   <script>
+    const languages = [
+  [
+    "en",
+    "English",
+    "Shatter Realm",
+    "Loading…",
+    "Loading failed",
+    "Rotate your device to play in landscape."
+  ],
+  [
+    "fr",
+    "Français",
+    "Royaume brisé",
+    "Chargement…",
+    "Échec du chargement",
+    "Tournez votre appareil pour jouer en mode paysage."
+  ],
+  [
+    "it",
+    "Italiano",
+    "Regno in frantumi",
+    "Caricamento…",
+    "Caricamento non riuscito",
+    "Ruota il dispositivo per giocare in orizzontale."
+  ],
+  [
+    "de",
+    "Deutsch",
+    "Splitterreich",
+    "Wird geladen…",
+    "Laden fehlgeschlagen",
+    "Drehe dein Gerät ins Querformat."
+  ],
+  [
+    "es",
+    "Español",
+    "Reino quebrado",
+    "Cargando…",
+    "Error al cargar",
+    "Gira el dispositivo para jugar en horizontal."
+  ],
+  [
+    "tr",
+    "Türkçe",
+    "Paramparça Diyar",
+    "Yükleniyor…",
+    "Yükleme başarısız",
+    "Yatay oynamak için cihazını döndür."
+  ],
+  [
+    "zh",
+    "中文",
+    "碎界",
+    "加载中…",
+    "加载失败",
+    "请将手机横过来，横屏游玩。"
+  ],
+  [
+    "ja",
+    "日本語",
+    "砕界",
+    "読み込み中…",
+    "読み込み失敗",
+    "端末を横向きにして遊んでください。"
+  ],
+  [
+    "ko",
+    "한국어",
+    "파편 왕국",
+    "불러오는 중…",
+    "불러오기 실패",
+    "기기를 가로로 돌려 플레이하세요."
+  ],
+  [
+    "pt",
+    "Português",
+    "Reino em Ruínas",
+    "Carregando…",
+    "Falha ao carregar",
+    "Gire o aparelho para jogar na horizontal."
+  ],
+  [
+    "ru",
+    "Русский",
+    "Расколотый мир",
+    "Загрузка…",
+    "Ошибка загрузки",
+    "Поверните устройство горизонтально."
+  ]
+];
+    const controls = [
+      ['Resume','Retry','Sound'], ['Reprendre','Réessayer','Son'], ['Riprendi','Riprova','Audio'],
+      ['Fortsetzen','Erneut versuchen','Ton'], ['Continuar','Reintentar','Sonido'], ['Devam et','Tekrar dene','Ses'],
+      ['继续游戏','重新加载','声音'], ['再開','再読み込み','音声'], ['계속하기','다시 불러오기','소리'],
+      ['Continuar','Tentar de novo','Som'], ['Продолжить','Повторить','Звук']
+    ];
+    const portrait = matchMedia('(orientation:portrait)');
+    const pausePanel = document.getElementById('pause');
+    const muteButton = document.getElementById('mute');
+    // A cross-site iframe may forbid storage but still retain its own history entry on reload.
+    window.shatterReadSession = key => {
+      try { return history.state?.shatter?.[key] ?? null; } catch (_) { return null; }
+    };
+    window.shatterWriteSession = (key, value) => {
+      try {
+        const state = history.state || {};
+        history.replaceState({...state, shatter:{...state.shatter, [key]:value}}, '');
+      } catch (_) {}
+    };
+    function readPreference(key) {
+      try { const value = localStorage.getItem(key); if (value !== null) return value; } catch (_) {}
+      return window.shatterReadSession(key);
+    }
+    function writePreference(key, value) {
+      window.shatterWriteSession(key, value);
+      try { localStorage.setItem(key, value); } catch (_) {}
+    }
+    let unity, paused = false, muted = false, loadError = false;
+    // 平台专用的上报（开始 / 停止游玩）不放在基础版里，见 docs/CRAZYGAMES_PREP.md“平台版本”
+    let playing = false;
+    function reportGameplay() {}
+    window.shatterGameplay = active => { playing = active; reportGameplay(); };
+    muted = readPreference('shatter.muted') === '1';
+    function syncPlayback() {
+      pausePanel.hidden = !paused;
+      reportGameplay();
+      if (unity) {
+        unity.SendMessage('SmashGame','SetBrowserPause', paused || document.hidden ? '1' : '0');
+        unity.SendMessage('SmashGame','SetBrowserMute', muted ? '1' : '0');
+      }
+      muteButton.textContent = muted ? '🔇' : '♪';
+      muteButton.setAttribute('aria-pressed', String(muted));
+    }
+    window.shatterSceneReady = () => queueMicrotask(syncPlayback);
+    function pauseGame() { if (unity) { paused = true; syncPlayback(); } }
+    window.addEventListener('blur', pauseGame);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+    portrait.addEventListener('change',syncPlayback);
+    document.getElementById('resume').onclick = () => { paused=false; syncPlayback(); canvas.focus(); };
+    muteButton.onclick = () => {
+      muted=!muted;
+      writePreference('shatter.muted', muted ? '1':'0');
+      syncPlayback(); canvas.focus();
+    };
+    document.getElementById('reload').onclick = () => location.reload();
+    const query = new URLSearchParams(location.search).get('lang');
+    const saved = readPreference('shatter.language');
+    const languageIndex = value => languages.findIndex(row => row[0] === String(value).toLowerCase().split(/[-_]/)[0]);
+    function selectLanguage(index) {
+      const [code, , title, loading, , rotation] = languages[index];
+      window.shatterLanguageIndex = index;
+      document.documentElement.lang = code;
+      document.title = title;
+      document.getElementById('rotateText').textContent = rotation;
+      const label = document.querySelector('#loading > div');
+      if (label) label.textContent = loadError ? languages[index][4] : loading;
+      document.getElementById('resume').textContent = controls[index][0];
+      const retryButton = document.getElementById('reload');
+      if (retryButton) retryButton.textContent = controls[index][1];
+      muteButton.setAttribute('aria-label', controls[index][2]);
+    }
+    let manual = false;
+    function detectLanguage() {
+      if (manual) return;
+      const choices = [saved, query, ...(navigator.languages || []), navigator.language];
+      selectLanguage(Math.max(0, choices.map(languageIndex).find(i => i >= 0) ?? 0));
+    }
+    // The language picker lives inside the game now; it calls this through ShatterSetLanguage.
+    window.shatterSelectLanguage = index => {
+      manual = true;
+      if (languages[index]) { selectLanguage(index); writePreference('shatter.language', languages[index][0]); }
+    };
+    detectLanguage();
     var canvas = document.getElementById("unity-canvas");
-    createUnityInstance(canvas, {
+    function failed(error) {
+      console.error(error);
+      loadError = true;
+      document.getElementById('bar').hidden = true;
+      document.getElementById('reload').hidden = false;
+      selectLanguage(window.shatterLanguageIndex);
+    }
+    const loader = document.createElement('script');
+    loader.src = 'Build/WebGL.loader.js';
+    loader.onerror = () => failed('Unity loader request failed');
+    loader.onload = () => Promise.resolve().then(() => createUnityInstance(canvas, {
       dataUrl: "Build/WebGL.data.unityweb",
       frameworkUrl: "Build/WebGL.framework.js.unityweb",
       codeUrl: "Build/WebGL.wasm.unityweb",
@@ -29,12 +225,14 @@
       productVersion: "1.0",
     }, function (p) {
       document.getElementById("fill").style.width = (p * 100) + "%";
-    }).then(function () {
+    })).then(function (instance) {
+      unity = instance;
+      syncPlayback();
+      detectLanguage();
       document.getElementById("loading").remove();
-      canvas.focus();
-    }).catch(function (e) {
-      document.getElementById("loading").textContent = "加载失败：" + e;
-    });
+      if (window === window.top || document.hasFocus()) canvas.focus();
+    }).catch(failed);
+    document.head.appendChild(loader);
     canvas.addEventListener("pointerdown", function () { canvas.focus(); });
     canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   </script>
