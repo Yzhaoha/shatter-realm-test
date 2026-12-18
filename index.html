@@ -19,13 +19,13 @@
     #pause { position:fixed;inset:0;z-index:2;background:#182238e8;display:grid;place-content:center; }
     #pause[hidden], #reload[hidden] { display:none; }
     #resume, #reload { padding:.7em 1.6em;border-radius:8px;font:600 18px system-ui; }
-    #mute { position:fixed;bottom:6px;right:6px;z-index:2;min-width:36px;min-height:28px; }
+    #mute { position:fixed;bottom:6px;right:6px;z-index:2;min-width:36px;min-height:28px;display:grid;place-content:center;padding:2px 6px; }
     @media (orientation:portrait) { #rotate { display:flex; } }
   </style>
 </head>
 <body>
   <canvas id="unity-canvas" tabindex="-1"></canvas>
-  <button id="mute" type="button" aria-pressed="false">♪</button>
+  <button id="mute" type="button" aria-pressed="false" aria-label="sound"><img id="muteIcon" src="music.png" alt="" width="24" height="24"></button>
   <div id="pause" hidden><button id="resume" type="button"></button></div>
   <div id="rotate"><span aria-hidden="true" style="font-size:1.3rem">↻</span><span id="rotateText"></span></div>
   <div id="loading"><div>Loading…</div><div id="bar"><div id="fill"></div></div><button id="reload" type="button" hidden></button></div>
@@ -161,7 +161,7 @@
         unity.SendMessage('SmashGame','SetBrowserPause', paused || document.hidden ? '1' : '0');
         unity.SendMessage('SmashGame','SetBrowserMute', muted ? '1' : '0');
       }
-      muteButton.textContent = muted ? '🔇' : '♪';
+      document.getElementById('muteIcon').src = muted ? 'music_off.png' : 'music.png';
       muteButton.setAttribute('aria-pressed', String(muted));
     }
     window.shatterSceneReady = () => queueMicrotask(syncPlayback);
