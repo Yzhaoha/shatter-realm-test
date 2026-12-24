@@ -5,8 +5,20 @@
   <link rel="icon" type="image/png" href="favicon.png">
   <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=no">
   <title>碎界 Shatter Realm</title>
-  <!-- Poki 官方 SDK（developers.poki.com/guide/sdk-html5）。这是本页唯一的外部请求；加载不到时游戏照常能玩 -->
-  <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
+  <!-- Poki 官方 SDK（developers.poki.com/guide/sdk-html5）。试玩页用下面的模拟版 -->
+  <script>
+  // 试玩页专用的模拟 SDK：Poki 的真 SDK 不允许在未登记的网站上运行。真正的上传包里是官方 SDK。
+  // 事件写在控制台；广告用 2 秒的占位画面代替
+  (() => {
+    const log = n => console.info('POKI-TEST: PokiSDK.' + n + '(');
+    const ok = n => (...a) => { log(n); return Promise.resolve(); };
+    window.PokiSDK = { init: ok('init'), gameLoadingFinished: ok('gameLoadingFinished'), gameplayStart: ok('gameplayStart'),
+      gameplayStop: ok('gameplayStop'), movePill: ok('movePill'),
+      commercialBreak() { log('commercialBreak'); return new Promise(done => { const d = document.createElement('div');
+        d.style.cssText = 'position:fixed;inset:0;z-index:9;display:grid;place-content:center;background:#000c;color:#fff;font:700 28px system-ui';
+        d.textContent = 'Ad placeholder (2 s)'; document.body.appendChild(d); setTimeout(() => { d.remove(); done(); }, 2000); }); } };
+  })();
+  </script>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #2f86d6; }
     #unity-canvas { width: 100%; height: 100%; display: block; background: #2f86d6; outline: none; touch-action: none; }
