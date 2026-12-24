@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=no">
+  <title>碎界 Shatter Realm</title>
+  <!-- Poki 官方 SDK（developers.poki.com/guide/sdk-html5）。这是本页唯一的外部请求；加载不到时游戏照常能玩 -->
+  <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #2f86d6; }
+    #unity-canvas { width: 100%; height: 100%; display: block; background: #2f86d6; outline: none; touch-action: none; }
+    #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+               color: #fff; font: 700 24px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; gap: 18px; }
+    #bar { width: 320px; height: 14px; background: #1b4f86; border-radius: 7px; overflow: hidden; }
+    #fill { width: 0; height: 100%; background: #ffc832; transition: width .2s; }
+    /* 广告期间盖一层，挡住点击 */
+    #block { position:fixed;inset:0;z-index:5; }
+    #block[hidden] { display:none; }
+    #pause { position:fixed;inset:0;z-index:2;background:#182238e8;display:grid;place-content:center; }
+    #pause[hidden], #reload[hidden] { display:none; }
+    #resume, #reload { padding:.7em 1.6em;border-radius:8px;font:600 18px system-ui; }
+    #mute { position:fixed;bottom:6px;right:6px;z-index:2;min-width:36px;min-height:28px;display:grid;place-content:center;padding:2px 6px; }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+  <button id="mute" type="button" aria-pressed="false" aria-label="sound"><img id="muteIcon" src="music.png" alt="" width="24" height="24"></button>
+  <div id="pause" hidden><button id="resume" type="button"></button></div>
+  <div id="block" hidden></div>
+  <div id="loading"><div>Loading…</div><div id="bar"><div id="fill"></div></div><button id="reload" type="button" hidden></button></div>
+
+  <script>
+    const languages = [
+  [
+    "en",
+    "English",
+    "Shatter Realm",
+    "Loading…",
+    "Loading failed",
+    "Rotate your device to play in landscape."
+  ],
+  [
+    "fr",
+    "Français",
+    "Royaume brisé",
+    "Chargement…",
+    "Échec du chargement",
+    "Tournez votre appareil pour jouer en mode paysage."
+  ],
+  [
+    "it",
+    "Italiano",
+    "Regno in frantumi",
+    "Caricamento…",
+    "Caricamento non riuscito",
+    "Ruota il dispositivo per giocare in orizzontale."
+  ],
+  [
+    "de",
+    "Deutsch",
+    "Splitterreich",
+    "Wird geladen…",
+    "Laden fehlgeschlagen",
+    "Drehe dein Gerät ins Querformat."
+  ],
+  [
+    "es",
+    "Español",
+    "Reino quebrado",
+    "Cargando…",
+    "Error al cargar",
+    "Gira el dispositivo para jugar en horizontal."
+  ],
+  [
+    "tr",
+    "Türkçe",
+    "Paramparça Diyar",
+    "Yükleniyor…",
+    "Yükleme başarısız",
+    "Yatay oynamak için cihazını döndür."
+  ],
+  [
+    "zh",
+    "中文",
+    "碎界",
+    "加载中…",
+    "加载失败",
+    "请将手机横过来，横屏游玩。"
+  ],
+  [
+    "ja",
+    "日本語",
+    "砕界",
+    "読み込み中…",
+    "読み込み失敗",
+    "端末を横向きにして遊んでください。"
+  ],
+  [
+    "ko",
+    "한국어",
+    "파편 왕국",
+    "불러오는 중…",
+    "불러오기 실패",
+    "기기를 가로로 돌려 플레이하세요."
+  ],
+  [
+    "pt",
+    "Português",
+    "Reino em Ruínas",
+    "Carregando…",
+    "Falha ao carregar",
+    "Gire o aparelho para jogar na horizontal."
+  ],
+  [
+    "ru",
+    "Русский",
+    "Расколотый мир",
+    "Загрузка…",
+    "Ошибка загрузки",
+    "Поверните устройство горизонтально."
+  ]
+];
+    const controls = [
+      ['Resume','Retry','Sound'], ['Reprendre','Réessayer','Son'], ['Riprendi','Riprova','Audio'],
+      ['Fortsetzen','Erneut versuchen','Ton'], ['Continuar','Reintentar','Sonido'], ['Devam et','Tekrar dene','Ses'],
+      ['继续游戏','重新加载','声音'], ['再開','再読み込み','音声'], ['계속하기','다시 불러오기','소리'],
+      ['Continuar','Tentar de novo','Som'], ['Продолжить','Повторить','Звук']
+    ];
+    const pausePanel = document.getElementById('pause');
+    const muteButton = document.getElementById('mute');
+    // A cross-site iframe may forbid storage but still retain its own history entry on reload.
+    window.shatterReadSession = key => {
+      try { return history.state?.shatter?.[key] ?? null; } catch (_) { return null; }
+    };
+    window.shatterWriteSession = (key, value) => {
+      try {
+        const state = history.state || {};
+        history.replaceState({...state, shatter:{...state.shatter, [key]:value}}, '');
+      } catch (_) {}
+    };
+    function readPreference(key) {
+      try { const value = localStorage.getItem(key); if (value !== null) return value; } catch (_) {}
+      return window.shatterReadSession(key);
+    }
+    function writePreference(key, value) {
+      window.shatterWriteSession(key, value);
+      try { localStorage.setItem(key, value); } catch (_) {}
+    }
+    let unity, paused = false, muted = false, loadError = false;
+
+    // ---------- Poki SDK ----------
+    // 事件顺序照官网 SDK overview：
+    //   启动：gameLoadingFinished → 玩家第一次操作时 gameplayStart
+    //   过关 / 重试 / 暂停后回到关卡：gameplayStop → commercialBreak → gameplayStart
+    // started 保证同一个事件不会连着发两次；inBreak 时不发任何事件。
+    const poki = window.PokiSDK;
+    let sdkReady = false;   // 初始化有了结果（成功或失败）
+    const sdkInit = poki ? Promise.resolve().then(() => poki.init()).catch(() => {}) : Promise.resolve();
+    function sdk(name, ...args) {
+      return sdkInit.then(() => poki && poki[name] ? poki[name](...args) : undefined)
+        .catch(error => console.warn('Poki SDK ' + name, error));
+    }
+    sdkInit.then(() => { sdkReady = true; });
+    let playing = false, firstInput = false, started = false, played = false, inBreak = false;
+    const wantsPlay = () => Boolean(unity && playing && !paused && !document.hidden);
+    function startPlay() { started = played = true; sdk('gameplayStart'); }
+    function reportGameplay() {
+      if (inBreak) return;
+      const want = wantsPlay();
+      if (!want && started) { started = false; sdk('gameplayStop'); }
+      else if (want && !started && firstInput) {
+        if (played && poki && sdkReady) adBreak(); else startPlay();
+      }
+    }
+    async function adBreak() {
+      inBreak = true;
+      syncPlayback();            // 先暂停、静音、挡住点击，再请求广告（要不要放由 Poki 决定）
+      await sdk('commercialBreak');
+      inBreak = false;
+      if (document.hidden) paused = true;
+      if (wantsPlay()) startPlay();   // 直接开始，不再请求第二次广告
+      syncPlayback();
+      canvas.focus();
+    }
+    window.shatterGameplay = active => { playing = active; reportGameplay(); };
+
+    // ---------- 背景音乐：不算进首次下载，玩家第一次操作后才加载。两首轮流放（音量已经压在文件里） ----------
+    let track = 0;
+    const music = new Audio();
+    music.preload = 'none';
+    music.addEventListener('ended', () => { track = 1 - track; music.removeAttribute('src'); syncMusic(); });
+    function syncMusic() {
+      const on = unity && firstInput && !muted && !paused && !inBreak && !document.hidden;
+      if (!on) { music.pause(); return; }
+      if (!music.getAttribute('src')) music.src = ['bgm1.mp3', 'bgm4.mp3'][track];
+      if (music.paused) music.play().catch(() => {});   // 浏览器还不让出声就等下一次点击再试
+    }
+
+    muted = readPreference('shatter.muted') === '1';
+    function syncPlayback() {
+      reportGameplay();
+      pausePanel.hidden = !paused || inBreak;
+      document.getElementById('block').hidden = !inBreak;
+      if (unity) {
+        unity.SendMessage('SmashGame','SetBrowserPause', paused || inBreak || document.hidden ? '1' : '0');
+        unity.SendMessage('SmashGame','SetBrowserMute', muted || inBreak ? '1' : '0');
+      }
+      syncMusic();
+      document.getElementById('muteIcon').src = muted ? 'music_off.png' : 'music.png';
+      muteButton.setAttribute('aria-pressed', String(muted));
+    }
+    window.shatterSceneReady = () => queueMicrotask(syncPlayback);
+    // 广告会抢走焦点，这时不算玩家离开
+    function pauseGame() { if (unity && !inBreak) { paused = true; syncPlayback(); } }
+    window.addEventListener('blur', pauseGame);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+    document.getElementById('resume').onclick = () => { paused=false; syncPlayback(); canvas.focus(); };
+    muteButton.onclick = () => {
+      muted=!muted;
+      writePreference('shatter.muted', muted ? '1':'0');
+      syncPlayback(); canvas.focus();
+    };
+    // 玩家第一次操作才上报“开始玩”
+    function onInput() {
+      if (!unity) return;
+      if (!firstInput) { firstInput = true; reportGameplay(); }
+      syncMusic();
+    }
+    // 广告期间键盘也不传给游戏；空格、方向键、滚轮不带着外面的网页滚动
+    for (const type of ['keydown', 'keyup', 'keypress']) window.addEventListener(type, event => {
+      if (inBreak) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+      if (type === 'keydown' && ['ArrowDown', 'ArrowUp', ' '].includes(event.key)) event.preventDefault();
+    }, true);
+    window.addEventListener('wheel', event => event.preventDefault(), {passive: false});
+    document.getElementById('reload').onclick = () => location.reload();
+    const query = new URLSearchParams(location.search).get('lang');
+    const saved = readPreference('shatter.language');
+    const languageIndex = value => languages.findIndex(row => row[0] === String(value).toLowerCase().split(/[-_]/)[0]);
+    function selectLanguage(index) {
+      const [code, , title, loading] = languages[index];
+      window.shatterLanguageIndex = index;
+      document.documentElement.lang = code;
+      document.title = title;
+      const label = document.querySelector('#loading > div');
+      if (label) label.textContent = loadError ? languages[index][4] : loading;
+      document.getElementById('resume').textContent = controls[index][0];
+      const retryButton = document.getElementById('reload');
+      if (retryButton) retryButton.textContent = controls[index][1];
+      muteButton.setAttribute('aria-label', controls[index][2]);
+    }
+    let manual = false;
+    function detectLanguage() {
+      if (manual) return;
+      const choices = [saved, query, ...(navigator.languages || []), navigator.language];
+      selectLanguage(Math.max(0, choices.map(languageIndex).find(i => i >= 0) ?? 0));
+    }
+    // The language picker lives inside the game now; it calls this through ShatterSetLanguage.
+    window.shatterSelectLanguage = index => {
+      manual = true;
+      if (languages[index]) { selectLanguage(index); writePreference('shatter.language', languages[index][0]); }
+    };
+    detectLanguage();
+    var canvas = document.getElementById("unity-canvas");
+    function failed(error) {
+      console.error(error);
+      loadError = true;
+      document.getElementById('bar').hidden = true;
+      document.getElementById('reload').hidden = false;
+      selectLanguage(window.shatterLanguageIndex);
+    }
+    const loader = document.createElement('script');
+    loader.src = 'Build/2421c3aeea1d4503088d67bec4368c21.loader.js';
+    loader.onerror = () => failed('Unity loader request failed');
+    loader.onload = () => Promise.resolve().then(() => createUnityInstance(canvas, {
+      dataUrl: "Build/06b44523f5ec367f13d45b83b23b0ad2.data",
+      frameworkUrl: "Build/0f4b457a4a2bc2760dab38d9a85e7bf8.framework.js",
+      codeUrl: "Build/649bd9f004f003f40253088f27178162.wasm",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "ShatterRealm",
+      productName: "碎界 Shatter Realm",
+      productVersion: "1.0",
+    }, function (p) {
+      document.getElementById("fill").style.width = (p * 100) + "%";
+    })).then(function (instance) {
+      unity = instance;
+      sdk('gameLoadingFinished');
+      sdk('movePill', 45, 0);   // 手机上 Poki 的小标签默认压在左上角按钮上，挪到左边中间
+      syncPlayback();
+      detectLanguage();
+      document.getElementById("loading").remove();
+      if (window === window.top || document.hasFocus()) canvas.focus();
+    }).catch(failed);
+    document.head.appendChild(loader);
+    canvas.addEventListener("pointerdown", function () { canvas.focus(); onInput(); });
+    canvas.addEventListener("pointerup", onInput);
+    canvas.addEventListener("click", onInput);
+    canvas.addEventListener("keydown", onInput);
+    canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  </script>
+</body>
+</html>
