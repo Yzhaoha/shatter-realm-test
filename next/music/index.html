@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>碎界选音乐</title>
+<style>body{margin:0;background:#dff3ff;color:#1e2a4a;font:17px/1.6 system-ui,"PingFang SC",sans-serif}main{max-width:760px;margin:auto;padding:24px 16px 60px}h1{font-size:30px;margin:0 0 6px}h2{margin:30px 0 8px;font-size:22px}article{background:#fff;border-radius:16px;padding:14px 16px;margin:12px 0;border:3px solid #1e2a4a}article b{font-size:19px}small{display:block;color:#51607f}audio{width:100%;margin-top:8px}</style>
+<main><h1>碎界选音乐</h1><p>全部是 CC0，可以免费商用。音量已经调成一样大。点一首，另一首会自动停。选好回我编号就行，比如“关卡 2 和 4，石芽王 1”。</p><div id="l"></div></main>
+<script>
+const L=[["关卡音乐（可以选两三首轮流放）",[["关卡 1","a1","Adventure Time","Scribe","adventure-time","1:26"],["关卡 2","a2","Children's March Theme","CleytonKauffman","childrens-march-theme","1:04"],["关卡 3","a3","Two Left Socks","congusbongus","two-left-socks","3:20"],["关卡 4","a4","Tropical Island","SubspaceAudio","jrpg-pack-1-exploration","0:53"],["关卡 5","a5","Grasslands","SubspaceAudio","jrpg-pack-1-exploration","1:12"],["关卡 6","a6","Lasso Lady","congusbongus","lasso-lady-seamless-loop","1:14"]]],
+["石芽王关的音乐（现在没有专门的）",[["石芽王 1","b1","Battle Theme A","cynicmusic","battle-theme-a","1:36"],["石芽王 2","b2","Battle RPG Theme Var","CleytonKauffman","boss-battle-theme","1:54"],["石芽王 3","b3","Super Action Stage 6","SubspaceAudio","12-music-loops","0:55"],["石芽王 4","b4","Tower Defense Theme","DST","tower-defense-theme","3:19"]]]];
+document.getElementById("l").innerHTML=L.map(([t,r])=>"<h2>"+t+"</h2>"+r.map(x=>`<article><b>${x[0]}</b><small>${x[2]} · ${x[3]} · ${x[5]} · <a href="https://opengameart.org/content/${x[4]}">来源</a></small><audio controls loop preload="none" src="${x[1]}.mp3"></audio></article>`).join("")).join("");
+document.addEventListener("play",e=>document.querySelectorAll("audio").forEach(a=>a!==e.target&&a.pause()),true);
+</script></html>
