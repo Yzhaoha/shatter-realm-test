@@ -154,9 +154,9 @@
     function reportGameplay() {}
     window.shatterGameplay = active => { playing = active; reportGameplay(); };
     // ---------- 背景音乐（v2.31）：玩家第一次操作后才下载，一次一首。音量已经压在文件里 ----------
-    // 0 关卡和菜单 4 首轮放、1 石芽王关 3 首轮放（每次进石芽王关换下一首）、2 家园岛
-    const tunes = [['lv1', 'lv2', 'lv3', 'lv4'], ['boss1', 'boss2', 'boss3'], ['home']];
-    const tuneAt = [0, 0, 0];
+    // 0 关卡 4 首、1 石芽王关 3 首、2 家园岛 1 首、3 界面 2 首（用户：“原来两首也保留，新音乐只关卡用”）；每组轮着放，每次进来换下一首
+    const tunes = [['lv1', 'lv2', 'lv3', 'lv4'], ['boss1', 'boss2', 'boss3'], ['home'], ['bgm1', 'bgm4']];
+    const tuneAt = [0, 0, 0, 0];
     let tuneMode = 0, touched = false;
     const music = new Audio();
     music.preload = 'none';
