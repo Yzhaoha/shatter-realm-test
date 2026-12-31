@@ -153,6 +153,27 @@
     let playing = false;
     function reportGameplay() {}
     window.shatterGameplay = active => { playing = active; reportGameplay(); };
+    // ---------- 背景音乐（v2.31）：玩家第一次操作后才下载，一次一首。音量已经压在文件里 ----------
+    // 0 关卡和菜单 4 首轮放、1 石芽王关 3 首轮放（每次进石芽王关换下一首）、2 家园岛
+    const tunes = [['lv1', 'lv2', 'lv3', 'lv4'], ['boss1', 'boss2', 'boss3'], ['home']];
+    const tuneAt = [0, 0, 0];
+    let tuneMode = 0, touched = false;
+    const music = new Audio();
+    music.preload = 'none';
+    function nextTune() { tuneAt[tuneMode] = (tuneAt[tuneMode] + 1) % tunes[tuneMode].length; music.pause(); music.removeAttribute('src'); }
+    music.addEventListener('ended', () => { nextTune(); syncMusic(); });
+    window.shatterMusic = mode => {
+      if (mode === tuneMode || !tunes[mode]) return;
+      if (music.currentTime > 0 || music.getAttribute('src')) nextTune();   // 这一组下次回来放下一首
+      tuneMode = mode; syncMusic();
+    };
+    function musicOn() { return unity && touched && !muted && !paused && !document.hidden; }
+    function syncMusic() {
+      if (!musicOn()) { music.pause(); return; }
+      if (!music.getAttribute('src')) music.src = 'music/' + tunes[tuneMode][tuneAt[tuneMode]] + '.mp3';
+      if (music.paused) music.play().catch(() => {});   // 浏览器还不让出声就等下一次点击再试
+    }
+    for (const type of ['pointerdown', 'touchend', 'keydown']) window.addEventListener(type, () => { touched = true; syncMusic(); }, true);
     muted = readPreference('shatter.muted') === '1';
     function syncPlayback() {
       pausePanel.hidden = !paused;
@@ -161,6 +182,7 @@
         unity.SendMessage('SmashGame','SetBrowserPause', paused || document.hidden ? '1' : '0');
         unity.SendMessage('SmashGame','SetBrowserMute', muted ? '1' : '0');
       }
+      syncMusic();
       document.getElementById('muteIcon').src = muted ? 'music_off.png' : 'music.png';
       muteButton.setAttribute('aria-pressed', String(muted));
     }
